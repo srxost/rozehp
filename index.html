@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Для тебя</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1c0b14}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Роза из слов «для тебя». Happy Birthday my princess"></canvas>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H, R;
+function resize(){
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  c.width = W*d; c.height = H*d; x.setTransform(d,0,0,d,0,0);
+  R = Math.min(W*0.44, H*0.3);
+}
+addEventListener('resize', resize); resize();
+
+const clamp = v => Math.max(0, Math.min(1, v));
+const ease = v => v*v*(3-2*v);
+const TEXT = 'для•тебя•';
+
+// Лепестки: [кольцо радиуса, количество, поворот, задержка]
+const layers = [
+  [1.00, 6, 0.00, 0.0],
+  [0.82, 5, 0.55, 0.5],
+  [0.64, 5, 1.20, 1.0],
+  [0.47, 4, 0.30, 1.5],
+  [0.31, 3, 1.00, 2.0],
+  [0.18, 3, 2.10, 2.4]
+];
+
+// Рисуем розу на скрытом холсте, потом превращаем пиксели в буквы
+const o = document.createElement('canvas'); o.width = o.height = 240;
+const g = o.getContext('2d', {willReadFrequently:true});
+
+function petal(angle, len, wide, light){
+  g.save(); g.translate(120,120); g.rotate(angle);
+  g.beginPath(); g.moveTo(0,0);
+  g.bezierCurveTo(len*0.2,-wide, len*0.95,-wide, len, -wide*0.15);
+  g.quadraticCurveTo(len*0.93, 0, len, wide*0.15);
+  g.bezierCurveTo(len*0.95,wide, len*0.2,wide, 0,0);
+  const gr = g.createRadialGradient(0,0,len*0.1, 0,0,len);
+  gr.addColorStop(0, 'rgb(75,4,22)');
+  gr.addColorStop(0.65, `rgb(${170+light},${18+light/3},${48+light/3})`);
+  gr.addColorStop(1, `rgb(255,${105+light},${120+light})`);
+  g.fillStyle = gr; g.fill();
+  g.lineWidth = 2.2; g.strokeStyle = 'rgba(35,0,10,.85)'; g.stroke();
+  g.restore();
+}
+
+function drawRose(t){
+  g.clearRect(0,0,240,240);
+  const spin = Math.sin(t*0.35)*0.12;
+  layers.forEach(([r,n,off,delay], i) => {
+    const b = ease(clamp((t - delay*0.6)/2.8));
+    if (b <= 0) return;
+    const breathe = 1 + Math.sin(t*1.4 - i*0.6)*0.018;
+    const len = 112*r*(0.3+0.7*b)*breathe;
+    for (let k=0;k<n;k++){
+      const a = off + k*Math.PI*2/n + spin*(i%2?1:-1) + (1-b)*1.6;
+      const light = Math.round(Math.max(0, Math.cos(a + 2.2))*45);
+      petal(a, len, len*Math.tan(Math.min(1.05, Math.PI/n))*0.62, light);
+    }
+  });
+}
+
+const fall = Array.from({length:16}, () => ({
+  x:Math.random(), y:Math.random(), s:3+Math.random()*5,
+  v:0.02+Math.random()*0.04, p:Math.random()*6
+}));
+
+function heartText(line, y, size){
+  x.font = `600 ${size}px Caveat, cursive`;
+  const w = x.measureText(line).width;
+  if (w > W*0.92) x.font = `600 ${size*W*0.92/w}px Caveat, cursive`;
+  x.fillText(line, W/2, y);
+}
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let start = null;
+function frame(now){
+  if (start === null) start = now;
+  const t = still ? 8 : (now-start)/1000;
+  const cx = W/2, cy = H*0.43;
+
+  const bg = x.createRadialGradient(cx,cy,0, cx,cy,Math.max(W,H)*0.7);
+  bg.addColorStop(0,'#4a1224'); bg.addColorStop(1,'#150910');
+  x.fillStyle = bg; x.fillRect(0,0,W,H);
+
+  drawRose(t);
+  const px = g.getImageData(0,0,240,240).data;
+
+  // мягкое свечение под буквами
+  x.globalAlpha = 0.5; x.drawImage(o, cx-R*1.07, cy-R*1.07, R*2.14, R*2.14); x.globalAlpha = 1;
+
+  const step = R*2/62;
+  x.font = `bold ${step*1.45}px monospace`;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  let row = 0;
+  for (let py=-R; py<=R; py+=step, row++){
+    let col = 0;
+    for (let qx=-R; qx<=R; qx+=step*0.8, col++){
+      const sx = Math.round(120 + qx/R*112), sy = Math.round(120 + py/R*112);
+      const i = (sy*240+sx)*4;
+      if (px[i+3] < 120 || px[i] < 45) continue;
+      const wave = Math.sin(t*2.5 - Math.hypot(qx,py)/R*7)*18;
+      x.fillStyle = `rgb(${Math.min(255,px[i]+45+wave)},${Math.min(255,px[i+1]+25+wave)},${Math.min(255,px[i+2]+30+wave)})`;
+      x.fillText(TEXT[(col+row*3)%TEXT.length], cx+qx, cy+py);
+    }
+  }
+
+  // падающие лепестки
+  x.fillStyle = 'rgba(230,70,105,.55)';
+  fall.forEach(f => {
+    const y = ((f.y + t*f.v)%1)*H, fx = f.x*W + Math.sin(t+f.p)*18;
+    x.beginPath(); x.ellipse(fx,y,f.s,f.s*0.6,t+f.p,0,7); x.fill();
+  });
+
+  // «для тебя:» печатается сверху
+  x.fillStyle = '#f3dfe4';
+  const head = 'для тебя:'.slice(0, Math.floor(t*6));
+  heartText(head + (Math.floor(t*2)%2 ? '|' : ' '), H*0.1, 34);
+
+  // подпись внизу появляется после раскрытия
+  x.globalAlpha = clamp((t-3.5)/1.5);
+  x.shadowColor = '#ff5c80'; x.shadowBlur = 18;
+  x.fillStyle = '#ffe6ea';
+  const by = Math.min(H*0.86, cy+R+80);
+  heartText('Happy Birthday', by-22, 46);
+  heartText('my princess ❤️', by+30, 46);
+  x.shadowBlur = 0; x.globalAlpha = 1;
+
+  requestAnimationFrame(frame);
+}
+// касание — роза распускается заново
+c.addEventListener('click', () => start = null);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
